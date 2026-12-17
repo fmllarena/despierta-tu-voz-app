@@ -1935,7 +1935,7 @@ function handleError(error, res, stream, req) {
  * Sin persistencia: conversación efímera por sesión (solo el historial en memoria del cliente).
  */
 async function personaChat(body) {
-    const { message, history = [], persona = '' } = body;
+    const { message, history = [], persona = '', preferredProvider } = body;
     if (!message) throw new Error("Se requiere un mensaje");
 
     // Contexto con la persona actual y el historial enviado por el cliente
@@ -1958,35 +1958,29 @@ async function personaChat(body) {
         content: h.parts?.[0]?.text || ''
     }));
 
+    const MISTRAL_KEYS = [process.env.MISTRAL_API_KEY, process.env.MISTRAL_API_KEY_2, process.env.MISTRAL_API_KEY_3].filter(Boolean);
+
+    // Orden dinámico de proveedores (igual que el resto de la app)
+    const defaultOrder = ['abliteration', 'gemini', 'openrouter', 'mistral'];
+    const geminiFirstOrder = ['gemini', 'abliteration', 'openrouter', 'mistral'];
+    const openrouterFirstOrder = ['openrouter', 'abliteration', 'gemini', 'mistral'];
+
+    let providerOrder;
+    if (preferredProvider === 'gemini') providerOrder = geminiFirstOrder;
+    else if (preferredProvider === 'openrouter') providerOrder = openrouterFirstOrder;
+    else providerOrder = defaultOrder;
+
     const errors = [];
 
-    // Abliteration (primario para personaChat)
-    if (process.env.ABLITERATION_API_KEY) {
-        try {
+    const tryProviders = {
+        abliteration: async () => {
+            if (!process.env.ABLITERATION_API_KEY) throw new Error("No ABLITERATION_API_KEY");
             console.log("🚀 personaChat: Intentando con Abliteration...");
-            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream: false, res: null, signal: null });
+            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history: historyParts, stream: false, res: null, signal: null });
             return result;
-        } catch (e) {
-            console.warn("⚠️ personaChat Abliteration falló:", e.message);
-            errors.push(`Abliteration: ${e.message}`);
-        }
-    }
-
-    // OpenRouter (fallback 1)
-    if (process.env.OPENROUTER_API_KEY) {
-        try {
-            console.log("🚀 personaChat: Intentando con OpenRouter...");
-            const result = await callOpenRouterAPI({ intent: 'persona_chat', prompt: finalPrompt, history });
-            return result;
-        } catch (e) {
-            console.warn("⚠️ personaChat OpenRouter falló:", e.message);
-            errors.push(`OpenRouter: ${e.message}`);
-        }
-    }
-
-    // Gemini (fallback 1)
-    if (process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_2) {
-        try {
+        },
+        gemini: async () => {
+            if (!process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY_2) throw new Error("No GEMINI_API_KEY");
             console.log("🚀 personaChat: Intentando con Gemini...");
             const messages = [{ role: "user", parts: [{ text: finalPrompt }] }];
             const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
@@ -1994,36 +1988,49 @@ async function personaChat(body) {
             const data = await response.json();
             const texto = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
             return { text: texto, info: GEMINI_MODEL };
-        } catch (e) {
-            console.warn("⚠️ personaChat Gemini falló:", e.message);
-            errors.push(`Gemini: ${e.message}`);
-        }
-    }
-
-    // Mistral (fallback 2 — último, free tier con rate limits bajos)
-    const keys = [process.env.MISTRAL_API_KEY, process.env.MISTRAL_API_KEY_2, process.env.MISTRAL_API_KEY_3].filter(Boolean);
-    for (const key of keys) {
-        try {
-            console.log("🚀 personaChat: Intentando con Mistral...");
-            const messages = [
-                { role: "system", content: sysPrompt },
-                ...historyParts,
-                { role: "user", content: finalPrompt }
-            ];
-            const response = await fetchWithBackoff(`${MISTRAL_BASE_URL}/chat/completions`, {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: MISTRAL_MODEL, messages, temperature: 0.85, max_tokens: 2048 })
-            });
-            if (!response.ok) {
-                const err = await response.json().catch(() => ({}));
-                throw new Error(`Mistral Error ${response.status}: ${err.error?.message || response.statusText}`);
+        },
+        openrouter: async () => {
+            if (!process.env.OPENROUTER_API_KEY) throw new Error("No OPENROUTER_API_KEY");
+            console.log("🚀 personaChat: Intentando con OpenRouter...");
+            const result = await callOpenRouterAPI({ intent: 'persona_chat', prompt: finalPrompt, history: historyParts });
+            return result;
+        },
+        mistral: async () => {
+            for (const key of MISTRAL_KEYS) {
+                try {
+                    console.log("🚀 personaChat: Intentando con Mistral...", { keyIndex: MISTRAL_KEYS.indexOf(key) + 1 });
+                    const messages = [
+                        { role: "system", content: sysPrompt },
+                        ...historyParts,
+                        { role: "user", content: finalPrompt }
+                    ];
+                    const response = await fetchWithBackoff(`${MISTRAL_BASE_URL}/chat/completions`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ model: MISTRAL_MODEL, messages, temperature: 0.85, max_tokens: 2048 })
+                    });
+                    if (!response.ok) {
+                        const err = await response.json().catch(() => ({}));
+                        throw new Error(`Mistral Error ${response.status}: ${err.error?.message || response.statusText}`);
+                    }
+                    const data = await response.json();
+                    const texto = data.choices?.[0]?.message?.content || '';
+                    return { text: texto, info: MISTRAL_MODEL };
+                } catch (e) {
+                    errors.push(`Mistral: ${e.message}`);
+                }
             }
-            const data = await response.json();
-            const texto = data.choices?.[0]?.message?.content || '';
-            return { text: texto, info: MISTRAL_MODEL };
+            throw new Error("Todas las keys Mistral fallaron");
+        }
+    };
+
+    for (const provider of providerOrder) {
+        try {
+            const result = await tryProviders[provider]();
+            return result;
         } catch (e) {
-            errors.push(`Mistral: ${e.message}`);
+            console.warn(`⚠️ personaChat ${provider} falló:`, e.message);
+            errors.push(`${provider}: ${e.message}`);
         }
     }
 
