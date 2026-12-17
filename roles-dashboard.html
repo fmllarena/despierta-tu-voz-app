@@ -299,30 +299,32 @@
 
         async function cargarListaAlumnos() {
             console.log('📚 Cargando lista de alumnos...');
-            const { data, error } = await sb
-                .from('user_profiles')
-                .select('email, nombre')
-                .order('nombre', { ascending: true });
-            if (error) {
-                console.error('Error cargando alumnos:', error);
-                EL('studentStatus').textContent = '❌ Error cargando lista de alumnos.';
-                return;
-            }
-            if (!data || !data.length) {
-                console.warn('No se encontraron alumnos');
-                EL('studentStatus').textContent = '⚠️ No hay alumnos disponibles.';
-                return;
-            }
+            try {
+                const res = await fetch('/api/alumnos');
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.error || `Error ${res.status}`);
+                }
+                const data = await res.json();
+                if (!data.ok || !data.alumnos || !data.alumnos.length) {
+                    console.warn('No se encontraron alumnos');
+                    EL('studentStatus').textContent = '⚠️ No hay alumnos disponibles.';
+                    return;
+                }
 
-            console.log(`✅ ${data.length} alumnos cargados`);
-            const list = EL('studentList');
-            list.innerHTML = '';
-            data.filter(a => a.email).forEach(a => {
-                const opt = document.createElement('option');
-                opt.value = a.email;
-                opt.textContent = a.nombre ? `${a.nombre} (${a.email})` : a.email;
-                list.appendChild(opt);
-            });
+                console.log(`✅ ${data.alumnos.length} alumnos cargados`);
+                const list = EL('studentList');
+                list.innerHTML = '';
+                data.alumnos.forEach(a => {
+                    const opt = document.createElement('option');
+                    opt.value = a.email;
+                    opt.textContent = a.nombre ? `${a.nombre} (${a.email})` : a.email;
+                    list.appendChild(opt);
+                });
+            } catch (e) {
+                console.error('Error cargando alumnos:', e);
+                EL('studentStatus').textContent = '❌ Error cargando lista de alumnos.';
+            }
         }
 
         async function seleccionar() {
