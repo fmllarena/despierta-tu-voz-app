@@ -260,7 +260,7 @@ async function processChat(req, res = null, signal = null) {
     const hasMedia = fileData && ((fileData.mimeType && fileData.mimeType.startsWith('audio/')) || (fileData.data || (Array.isArray(fileData) && fileData.length > 0)));
 
     // Definir orden de providers
-    const defaultOrder = ['gemini', 'openrouter', 'mistral'];
+    const defaultOrder = ['abliteration', 'gemini', 'openrouter', 'mistral'];
     const geminiFirstOrder = ['gemini', 'openrouter', 'mistral'];
     const openrouterFirstOrder = ['abliteration', 'openrouter', 'gemini', 'mistral'];
     let providerOrder;
