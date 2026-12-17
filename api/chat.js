@@ -262,7 +262,7 @@ async function processChat(req, res = null, signal = null) {
     // Definir orden de providers
     const defaultOrder = ['gemini', 'openrouter', 'mistral'];
     const geminiFirstOrder = ['gemini', 'openrouter', 'mistral'];
-    const openrouterFirstOrder = ['openrouter', 'gemini', 'mistral'];
+    const openrouterFirstOrder = ['abliteration', 'openrouter', 'gemini', 'mistral'];
     let providerOrder;
     if (GEMINI_ONLY_INTENTS.includes(intent)) {
         providerOrder = ['gemini'];
@@ -304,11 +304,18 @@ async function processChat(req, res = null, signal = null) {
                 }
             }
             throw new Error("Todas las keys Mistral fallaron");
+        },
+        abliteration: async () => {
+            if (!process.env.ABLITERATION_API_KEY) throw new Error("No ABLITERATION_API_KEY");
+            console.log("🚀 Intentando con Abliteration...");
+            const result = await callAbliterationAPI({ intent, prompt: finalPrompt, history, stream, res, signal });
+            if (stream && res) return;
+            return result;
         }
     };
 
     // Presupuesto por proveedor: evita que uno solo consuma todo el tiempo de Vercel.
-    const PROVIDER_TIMEOUT_MS = { gemini: 40000, openrouter: 15000, mistral: 25000 };
+    const PROVIDER_TIMEOUT_MS = { gemini: 40000, openrouter: 15000, mistral: 25000, abliteration: 15000 };
 
     for (const provider of providerOrder) {
         try {
@@ -1088,6 +1095,74 @@ async function _mistralCall({ intent, prompt, history, stream, res, fileData, re
         const data = await response.json();
         const text = data.choices?.[0]?.message?.content || "";
         return { text, info: `${MISTRAL_MODEL} (UE)` };
+    }
+}
+
+/**
+ * Ejecuta la llamada a Abliteration AI (modelo abliterado).
+ * Formato compatible con OpenAI /v1/chat/completions.
+ */
+async function callAbliterationAPI({ intent, prompt, history, stream, res, signal }) {
+    const apiKey = process.env.ABLITERATION_API_KEY;
+    if (!apiKey) throw new Error("Falta ABLITERATION_API_KEY");
+
+    const messages = [
+        { role: "system", content: SYSTEM_PROMPTS[intent] || "" },
+        ...(history || []).map(h => ({
+            role: h.role === 'model' ? 'assistant' : 'user',
+            content: h.parts?.[0]?.text || ''
+        })),
+        { role: "user", content: prompt }
+    ];
+
+    const response = await fetch('https://api.abliteration.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            model: 'abliterated-model-large-v2',
+            reasoning_effort: 'low',
+            messages,
+            stream: !!stream
+        }),
+        signal
+    });
+
+    if (!response.ok) {
+        const errText = await response.text().catch(() => '');
+        throw new Error(`Abliteration Error ${response.status}: ${errText.slice(0, 300)}`);
+    }
+
+    if (stream && res) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                for (const line of lines) {
+                    if (!line.startsWith('data: ') || line === 'data: [DONE]') continue;
+                    try {
+                        const data = JSON.parse(line.substring(6));
+                        const delta = data.choices?.[0]?.delta?.content;
+                        if (delta) res.write(`data: ${JSON.stringify({ text: delta })}\n\n`);
+                    } catch (e) { /* chunk incompleto */ }
+                }
+            }
+        } finally {
+            res.end();
+        }
+        return;
+    } else {
+        const data = await response.json();
+        const text = data.choices?.[0]?.message?.content || "";
+        return { text, info: 'abliteration' };
     }
 }
 
