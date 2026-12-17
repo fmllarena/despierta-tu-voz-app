@@ -401,8 +401,28 @@
                 console.log('📤 Enviando mensaje:', { intent: body.intent, userId: body.userId, historyLen: body.history?.length });
 
                 // Obtener token de sesión de Supabase para enviar en la cabecera Authorization
-                const { data: { session } } = await sb.auth.getSession();
-                const token = session?.access_token || '';
+                let token = '';
+                try {
+                    const { data: { session } } = await sb.auth.getSession();
+                    token = session?.access_token || '';
+                } catch (e) {
+                    console.warn('⚠️ No se pudo leer sesión de sb:', e?.message || e);
+                }
+
+                // Fallback: leer el token directamente de localStorage (clave usada en roles-dashboard.html)
+                if (!token) {
+                    try {
+                        const raw = localStorage.getItem('sb-roleplay-auth-token');
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            token = parsed?.access_token || parsed?.session?.access_token || '';
+                        }
+                    } catch (e) {
+                        console.warn('⚠️ No se pudo leer token de localStorage:', e?.message || e);
+                    }
+                }
+
+                console.log('🔑 Token disponible:', !!token);
 
                 const res = await fetch('/api/chat', {
                     method: 'POST',
