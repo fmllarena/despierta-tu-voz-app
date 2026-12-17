@@ -1960,7 +1960,19 @@ async function personaChat(body) {
 
     const errors = [];
 
-    // OpenRouter (primario para personaChat)
+    // Abliteration (primario para personaChat)
+    if (process.env.ABLITERATION_API_KEY) {
+        try {
+            console.log("🚀 personaChat: Intentando con Abliteration...");
+            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream: false, res: null, signal: null });
+            return result;
+        } catch (e) {
+            console.warn("⚠️ personaChat Abliteration falló:", e.message);
+            errors.push(`Abliteration: ${e.message}`);
+        }
+    }
+
+    // OpenRouter (fallback 1)
     if (process.env.OPENROUTER_API_KEY) {
         try {
             console.log("🚀 personaChat: Intentando con OpenRouter...");
