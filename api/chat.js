@@ -107,6 +107,44 @@ async function handlerListarAlumnos(req, res) {
     }
 }
 
+/**
+ * Busca un alumno por email (case-insensitive) usando service_role (saltea RLS).
+ * Usado por roles-dashboard.html al seleccionar un alumno.
+ */
+async function handlerBuscarAlumno(req, res) {
+    const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+        return res.status(500).json({ error: 'Configuración de Supabase incompleta' });
+    }
+
+    const { searchParams } = new URL(req.url, 'http://localhost');
+    const email = searchParams.get('email');
+    if (!email) {
+        return res.status(400).json({ error: 'Falta el parámetro email' });
+    }
+
+    try {
+        const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+        const { data, error } = await supabase
+            .from('user_profiles')
+            .select('user_id, email, nombre')
+            .ilike('email', email)
+            .maybeSingle();
+
+        if (error) throw error;
+
+        if (!data) {
+            return res.status(404).json({ ok: false, error: 'Alumno no encontrado' });
+        }
+
+        return res.status(200).json({ ok: true, alumno: data });
+    } catch (err) {
+        console.error('Error en handlerBuscarAlumno:', err);
+        return res.status(500).json({ error: 'Error del servidor', details: err.message });
+    }
+}
+
 module.exports = async function handler(req, res) {
     applyCors(req, res);
     if (handlePreflight(req, res)) return;
@@ -125,6 +163,9 @@ module.exports = async function handler(req, res) {
     }
     if (action === 'listar-alumnos' && req.method === 'GET') {
         return handlerListarAlumnos(req, res);
+    }
+    if (action === 'buscar-alumno' && req.method === 'GET') {
+        return handlerBuscarAlumno(req, res);
     }
 
     // AbortController global de la petición: se dispara si el cliente cierra la pestaña

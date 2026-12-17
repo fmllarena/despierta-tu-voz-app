@@ -331,26 +331,31 @@
             const email = EL('studentInput').value.trim();
             if (!email) return;
 
-            const { data, error } = await sb
-                .from('user_profiles')
-                .select('user_id, nombre, email')
-                .ilike('email', email)
-                .maybeSingle();
+            try {
+                const res = await fetch(`/api/chat?action=buscar-alumno&email=${encodeURIComponent(email)}`);
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.error || `Error ${res.status}`);
+                }
+                const data = await res.json();
+                if (!data.ok || !data.alumno) {
+                    EL('studentStatus').textContent = '❌ Alumno no encontrado.';
+                    return;
+                }
 
-            if (error || !data) {
+                studentId = data.alumno.user_id;
+                studentName = data.alumno.nombre || email;
+                EL('studentStatus').textContent = `✅ ${studentName}`;
+                EL('chatHeader').textContent = `Conversando con ${studentName}`;
+                EL('msgInput').disabled = false;
+                EL('sendBtn').disabled = false;
+                EL('msgInput').focus();
+                chatHistory = [];
+                EL('chatBody').innerHTML = `<div class="chat-empty">Empieza a escribir para conversar con ${studentName}.</div>`;
+            } catch (e) {
+                console.error('Error seleccionando alumno:', e);
                 EL('studentStatus').textContent = '❌ Alumno no encontrado.';
-                return;
             }
-
-            studentId = data.user_id;
-            studentName = data.nombre || email;
-            EL('studentStatus').textContent = `✅ ${studentName}`;
-            EL('chatHeader').textContent = `Conversando con ${studentName}`;
-            EL('msgInput').disabled = false;
-            EL('sendBtn').disabled = false;
-            EL('msgInput').focus();
-            chatHistory = [];
-            EL('chatBody').innerHTML = `<div class="chat-empty">Empieza a escribir para conversar con ${studentName}.</div>`;
         }
 
         function addMsg(cls, label, text) {
