@@ -79,6 +79,34 @@ async function geminiFetchWithKeys(url, body, signal = null) {
 /**
  * Orquestador principal de la API de Chat
  */
+/**
+ * Lista todos los alumnos (excepto @test.com) usando service_role (saltea RLS).
+ * Usado por roles-dashboard.html para evitar consultas directas desde el frontend.
+ */
+async function handlerListarAlumnos(req, res) {
+    const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+        return res.status(500).json({ error: 'Configuración de Supabase incompleta' });
+    }
+
+    try {
+        const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+        const { data, error } = await supabase
+            .from('user_profiles')
+            .select('user_id, email, nombre')
+            .not('email', 'ilike', '%@test.com%')
+            .order('nombre', { ascending: true });
+
+        if (error) throw error;
+
+        return res.status(200).json({ ok: true, alumnos: data || [] });
+    } catch (err) {
+        console.error('Error en handlerListarAlumnos:', err);
+        return res.status(500).json({ error: 'Error del servidor', details: err.message });
+    }
+}
+
 module.exports = async function handler(req, res) {
     applyCors(req, res);
     if (handlePreflight(req, res)) return;
@@ -94,6 +122,9 @@ module.exports = async function handler(req, res) {
     }
     if (action === 'borrar-mensaje' && req.method === 'PATCH') {
         return handlerListarMensajes(req, res);
+    }
+    if (action === 'listar-alumnos' && req.method === 'GET') {
+        return handlerListarAlumnos(req, res);
     }
 
     // AbortController global de la petición: se dispara si el cliente cierra la pestaña
