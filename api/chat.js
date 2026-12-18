@@ -2042,6 +2042,8 @@ async function personaChat(body) {
     else if (preferredProvider === 'openrouter') providerOrder = openrouterFirstOrder;
     else providerOrder = defaultOrder;
 
+    console.log("🔍 personaChat: providerOrder =", providerOrder, "| ABLITERATION_API_KEY:", !!process.env.ABLITERATION_API_KEY);
+
     const errors = [];
 
     const tryProviders = {
