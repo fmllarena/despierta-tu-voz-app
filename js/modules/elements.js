@@ -117,6 +117,7 @@ export const ELEMENTS = window.ELEMENTS = {
     get prefStatusMessage() { return document.getElementById('prefStatusMessage'); },
     get deleteAccountBtn() { return document.getElementById('deleteAccountBtn'); },
     get darkModeToggle() { return document.getElementById('darkModeToggle'); },
+    get iaModelToggle() { return document.getElementById('iaModelToggle'); },
 
     // Métricas
     get metricaEmail() { return document.getElementById('metricaEmail'); },

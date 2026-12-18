@@ -1197,13 +1197,15 @@ async function sendMessage() {
         ['msg-botiquin', 'msg-bienvenida'].forEach(id => document.getElementById(id)?.remove());
 
         const { data: { user } } = await state.supabase.auth.getUser();
+        const modeloIA = localStorage.getItem('dtv_ia_model') || 'gemini';
         const extraData = {
             userId: user?.id,
             originPost: sessionStorage.getItem('dtv_origin_post'),
             originCat: sessionStorage.getItem('dtv_origin_cat'),
             canRecommend: canAIRecommend(),
             blogLibrary: blogLibrary,
-            fileData: fileData // <--- CRITICAL FIX: Include the file data
+            fileData: fileData, // <--- CRITICAL FIX: Include the file data
+            preferredProvider: modeloIA === 'abliteration' ? 'abliteration' : undefined
         };
 
         await llamarGemini(text, chatHistory, "mentor_chat", extraData, (chunk, fullText) => {

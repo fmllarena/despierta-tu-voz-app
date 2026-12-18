@@ -40,6 +40,7 @@ export const AJUSTES = window.AJUSTES = {
         ELEMENTS.languageSelect.value = profile.mentor_language || 'es';
         ELEMENTS.tratoPreferidoInput.value = profile.mentor_trato_preferido || '';
         ELEMENTS.darkModeToggle.checked = localStorage.getItem('dtv_dark_mode') === 'true';
+        ELEMENTS.iaModelToggle.checked = localStorage.getItem('dtv_ia_model') === 'abliteration';
 
         // Cargar foto de perfil desde Supabase
         this._actualizarPreviewFoto(profile.avatar_url || null);
@@ -70,6 +71,8 @@ export const AJUSTES = window.AJUSTES = {
             if (!user) throw new Error("Debes iniciar sesión.");
 
             const fondoTipo = ELEMENTS.fondoTipoSelect?.value || 'ninguno';
+            const modeloIA = ELEMENTS.iaModelToggle.checked ? 'abliteration' : 'gemini';
+            localStorage.setItem('dtv_ia_model', modeloIA);
             const updates = {
                 mentor_focus: parseInt(ELEMENTS.focusSlider.value),
                 mentor_personality: parseInt(ELEMENTS.personalitySlider.value),
