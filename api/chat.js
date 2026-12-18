@@ -2050,7 +2050,7 @@ async function personaChat(body) {
         abliteration: async () => {
             if (!process.env.ABLITERATION_API_KEY) throw new Error("No ABLITERATION_API_KEY");
             console.log("🚀 personaChat: Intentando con Abliteration...");
-            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history: historyParts, stream: false, res: null, signal: null });
+            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream: false, res: null, signal: null });
             return result;
         },
         gemini: async () => {
@@ -2066,7 +2066,7 @@ async function personaChat(body) {
         openrouter: async () => {
             if (!process.env.OPENROUTER_API_KEY) throw new Error("No OPENROUTER_API_KEY");
             console.log("🚀 personaChat: Intentando con OpenRouter...");
-            const result = await callOpenRouterAPI({ intent: 'persona_chat', prompt: finalPrompt, history: historyParts });
+            const result = await callOpenRouterAPI({ intent: 'persona_chat', prompt: finalPrompt, history });
             return result;
         },
         mistral: async () => {
