@@ -1326,7 +1326,13 @@ async function sendMessage() {
                 ? 'No he podido conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.'
                 : 'Vaya, parece que hoy tengo un nudo en la garganta. ¿Puedes intentarlo otra vez?';
 
-            appendErrorMessage(textoError, { texto: text, contenedor: contenedorUsuario });
+            const tieneRespuestaParcial = (responseText || "").trim() !== "";
+
+            appendErrorMessage(textoError, {
+                texto: text,
+                contenedor: contenedorUsuario,
+                respuestaParcial: tieneRespuestaParcial
+            });
 
             // Si la respuesta quedó a medias, se elimina la burbuja vacía.
             const parcial = document.getElementById(responseId);
@@ -1700,7 +1706,25 @@ async function appendErrorMessage(texto, retry = null) {
             e.stopPropagation();
             btn.disabled = true;
 
-            // Tres opciones: Borrar / Mantener / Cancelar
+            // Si no hay respuesta parcial de la IA, reenviar directamente sin mostrar el modal.
+            if (!retry?.respuestaParcial) {
+                btn.textContent = 'Reenviando…';
+                try {
+                    const msgId = retry.contenedor?.dataset?.msgId;
+                    if (msgId) {
+                        await state.supabase.from('mensajes').delete().eq('id', msgId);
+                    }
+                    retry.contenedor?.remove();
+                    container.remove();
+                } catch (err) {
+                    console.warn('[Reintentar] No se pudo limpiar el mensaje previo:', err?.message || err);
+                }
+                btn.textContent = 'Reintentando…';
+                await enviarMensajeTexto(retry.texto);
+                return;
+            }
+
+            // Tres opciones: Borrar / Mantener / Cancelar (solo cuando hay respuesta parcial)
             const opcion = prompt(
                 'La respuesta de la IA se quedó a medias.\n\n' +
                 '¿Quieres borrarla y volver a enviar el mensaje? Escribe: Borrar\n' +
