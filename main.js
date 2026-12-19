@@ -1205,7 +1205,7 @@ async function sendMessage() {
             canRecommend: canAIRecommend(),
             blogLibrary: blogLibrary,
             fileData: fileData, // <--- CRITICAL FIX: Include the file data
-            preferredProvider: modeloIA === 'abliteration' ? 'abliteration' : undefined
+            preferredProvider: modeloIA === 'abliteration' ? 'abliteration' : 'gemini'
         };
 
         await llamarGemini(text, chatHistory, "mentor_chat", extraData, (chunk, fullText) => {

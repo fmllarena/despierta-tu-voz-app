@@ -332,7 +332,7 @@ async function processChat(req, res = null, signal = null) {
     const hasMedia = fileData && ((fileData.mimeType && fileData.mimeType.startsWith('audio/')) || (fileData.data || (Array.isArray(fileData) && fileData.length > 0)));
 
     // Definir orden de providers
-    const defaultOrder = ['abliteration', 'gemini', 'openrouter', 'mistral'];
+    const defaultOrder = ['gemini', 'openrouter', 'mistral'];
     const geminiFirstOrder = ['gemini', 'openrouter', 'mistral'];
     const openrouterFirstOrder = ['abliteration', 'openrouter', 'gemini', 'mistral'];
     let providerOrder;
@@ -340,10 +340,14 @@ async function processChat(req, res = null, signal = null) {
         providerOrder = ['gemini'];
     } else if (intent === 'mentor_briefing') {
         providerOrder = ['gemini', 'mistral'];
+    } else if (preferredProvider === 'abliteration') {
+        providerOrder = ['abliteration'];
+    } else if (preferredProvider === 'gemini') {
+        providerOrder = ['gemini'];
+    } else if (preferredProvider === 'openrouter') {
+        providerOrder = ['openrouter'];
     } else {
         providerOrder = defaultOrder;
-        if (preferredProvider === 'gemini') providerOrder = geminiFirstOrder;
-        else if (preferredProvider === 'openrouter') providerOrder = openrouterFirstOrder;
     }
 
     const MISTRAL_KEYS = [process.env.MISTRAL_API_KEY, process.env.MISTRAL_API_KEY_2, process.env.MISTRAL_API_KEY_3].filter(Boolean);
@@ -2033,14 +2037,16 @@ async function personaChat(body) {
     const MISTRAL_KEYS = [process.env.MISTRAL_API_KEY, process.env.MISTRAL_API_KEY_2, process.env.MISTRAL_API_KEY_3].filter(Boolean);
 
     // Orden dinámico de proveedores (igual que el resto de la app)
-    const defaultOrder = ['abliteration', 'gemini', 'openrouter', 'mistral'];
+    const defaultOrder = ['gemini', 'openrouter', 'mistral'];
     const geminiFirstOrder = ['gemini', 'abliteration', 'openrouter', 'mistral'];
     const openrouterFirstOrder = ['openrouter', 'abliteration', 'gemini', 'mistral'];
 
     let providerOrder;
-    if (preferredProvider === 'gemini') providerOrder = geminiFirstOrder;
-    else if (preferredProvider === 'openrouter') providerOrder = openrouterFirstOrder;
-    else providerOrder = defaultOrder;
+    if (preferredProvider) {
+        providerOrder = [preferredProvider];
+    } else {
+        providerOrder = defaultOrder;
+    }
 
     console.log("🔍 personaChat: providerOrder =", providerOrder, "| ABLITERATION_API_KEY:", !!process.env.ABLITERATION_API_KEY);
 
