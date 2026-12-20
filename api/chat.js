@@ -95,7 +95,6 @@ async function handlerListarAlumnos(req, res) {
         const { data, error } = await supabase
             .from('user_profiles')
             .select('user_id, email, nombre')
-            .not('email', 'ilike', '%@test.com%')
             .order('nombre', { ascending: true });
 
         if (error) throw error;
