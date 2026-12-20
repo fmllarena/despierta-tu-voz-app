@@ -208,7 +208,20 @@ module.exports = async function handler(req, res) {
             return res.status(403).json({ error: "Solo el mentor puede usar esta función." });
         }
         if (body.userId && !isMentor(user) && String(body.userId) !== String(user.id)) {
-            return res.status(403).json({ error: "Sin acceso a este alumno." });
+            // roles-dashboard.html (roleplay_chat) puede acceder a alumnos @test.com
+            if (intent === 'roleplay_chat') {
+                const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+                const { data: perfil } = await supabase
+                    .from('user_profiles')
+                    .select('email')
+                    .eq('user_id', body.userId)
+                    .maybeSingle();
+                if (!(perfil?.email?.endsWith('@test.com'))) {
+                    return res.status(403).json({ error: "Sin acceso a este alumno." });
+                }
+            } else {
+                return res.status(403).json({ error: "Sin acceso a este alumno." });
+            }
         }
     }
 
