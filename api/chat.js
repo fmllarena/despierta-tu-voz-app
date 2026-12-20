@@ -322,12 +322,13 @@ async function processChat(req, res = null, signal = null) {
     const finalPrompt = context ? `CONTEXTO:\n${context}\n\nMENSAJE:\n${message}` : message;
 
     // --- CADENA DE REINTENTOS CON FALLBACK ---
-    // index-original.html trabaja SOLO con Gemini (2 keys con rotación interna en geminiFetchWithKeys);
-    // si Gemini falla (p. ej. 503 por saturación), simplemente se avisa y el usuario reintenta.
-    // El resto de intents (roles-dashboard, compendio, persona, teacher) conservan la cadena completa.
+    // index-original.html (mentor_chat) respeta el switch de Ajustes:
+    // IZQUIERDA = Gemini, DERECHA = Abliteration (se envía preferredProvider desde main.js).
+    // persona, historial y roles-dashboard usan siempre ['abliteration','gemini','openrouter'].
+    // El resto de intents conservan la cadena completa.
     // Excepción: el informe del mentor es largo y OpenRouter free suele agotar los 60 s de Vercel;
     // para ese intent se salta OpenRouter y se usa Gemini -> Mistral.
-    const GEMINI_ONLY_INTENTS = ['mentor_chat', 'inspiracion_dia', 'session_chronicle'];
+    const GEMINI_ONLY_INTENTS = ['inspiracion_dia', 'session_chronicle'];
     const errors = [];
     const hasMedia = fileData && ((fileData.mimeType && fileData.mimeType.startsWith('audio/')) || (fileData.data || (Array.isArray(fileData) && fileData.length > 0)));
 
@@ -336,7 +337,10 @@ async function processChat(req, res = null, signal = null) {
     const geminiFirstOrder = ['gemini', 'openrouter', 'mistral'];
     const openrouterFirstOrder = ['abliteration', 'openrouter', 'gemini', 'mistral'];
     let providerOrder;
-    if (GEMINI_ONLY_INTENTS.includes(intent)) {
+    // persona, historial y roles-dashboard usan siempre este orden de proveedores
+    if (['persona_chat', 'historial_chat', 'roleplay_chat'].includes(intent)) {
+        providerOrder = ['abliteration', 'gemini', 'openrouter'];
+    } else if (GEMINI_ONLY_INTENTS.includes(intent)) {
         providerOrder = ['gemini'];
     } else if (intent === 'mentor_briefing') {
         providerOrder = ['gemini', 'mistral'];
@@ -391,7 +395,7 @@ async function processChat(req, res = null, signal = null) {
     };
 
     // Presupuesto por proveedor: evita que uno solo consuma todo el tiempo de Vercel.
-    const PROVIDER_TIMEOUT_MS = { gemini: 40000, openrouter: 15000, mistral: 25000, abliteration: 15000 };
+    const PROVIDER_TIMEOUT_MS = { gemini: 50000, openrouter: 50000, mistral: 50000, abliteration: 50000 };
 
     for (const provider of providerOrder) {
         try {
@@ -592,7 +596,7 @@ async function callGeminiAPI({ intent, prompt, history, stream, res, fileData, s
     if (signal) {
         signal.addEventListener('abort', () => combinedController.abort(), { once: true });
     }
-    const geminiTimer = setTimeout(() => combinedController.abort(), 45000);
+    const geminiTimer = setTimeout(() => combinedController.abort(), 50000);
     try {
         const response = await geminiFetchWithKeys(url, requestBody, combinedSignal);
 
@@ -1527,12 +1531,43 @@ async function historialChat(body) {
 
     const prompt = `MENSAJES ENCONTRADOS EN LA BÚSQUEDA:\n${contexto}\n\nPREGUNTA: ${pregunta || ''}\n\nResponde basándote ÚNICAMENTE en los mensajes anteriores.`;
 
-    const result = await callOpenRouterAPI({
-        intent: 'historial_chat',
-        prompt: prompt,
-        history: []
-    });
-    return { analisis: result.text };
+    // Orden de proveedores para historial: Abliteration → Gemini → OpenRouter
+    const providerOrder = ['abliteration', 'gemini', 'openrouter'];
+    const errors = [];
+
+    const tryProviders = {
+        abliteration: async () => {
+            if (!process.env.ABLITERATION_API_KEY) throw new Error("No ABLITERATION_API_KEY");
+            const result = await callAbliterationAPI({ intent: 'historial_chat', prompt, history: [], stream: false, res: null, signal: null });
+            return result;
+        },
+        gemini: async () => {
+            if (!process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY_2) throw new Error("No GEMINI_API_KEY");
+            const contents = [{ role: "user", parts: [{ text: prompt }] }];
+            const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
+            const response = await geminiFetchWithKeys(url, { contents, systemInstruction: { parts: [{ text: SYSTEM_PROMPTS['historial_chat'] || '' }] } });
+            const data = await response.json();
+            const texto = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            return { text: texto, info: GEMINI_MODEL };
+        },
+        openrouter: async () => {
+            if (!process.env.OPENROUTER_API_KEY) throw new Error("No OPENROUTER_API_KEY");
+            const result = await callOpenRouterAPI({ intent: 'historial_chat', prompt, history: [] });
+            return result;
+        }
+    };
+
+    for (const provider of providerOrder) {
+        try {
+            const result = await tryProviders[provider]();
+            return { analisis: result.text };
+        } catch (e) {
+            console.warn(`⚠️ historialChat ${provider} falló:`, e.message);
+            errors.push(`${provider}: ${e.message}`);
+        }
+    }
+
+    throw new Error(`Todos los modelos fallaron: ${errors.join(" | ")}`);
 }
 
 /**
@@ -2045,7 +2080,7 @@ async function personaChat(body) {
     if (preferredProvider) {
         providerOrder = [preferredProvider];
     } else {
-        providerOrder = defaultOrder;
+        providerOrder = ['abliteration', 'gemini', 'openrouter'];
     }
 
     console.log("🔍 personaChat: providerOrder =", providerOrder, "| ABLITERATION_API_KEY:", !!process.env.ABLITERATION_API_KEY);
