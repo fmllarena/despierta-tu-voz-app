@@ -53,6 +53,7 @@
         .chat-input-area textarea { flex: 1; padding: 12px; border: 2px solid #dec9f2; border-radius: 12px; font-size: 0.95rem; outline: none; font-family: inherit; resize: none; height: 100px; }
         .chat-input-area textarea:focus { border-color: #7a4b9e; }
         .chat-input-area .send-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; font-size: 1.5rem; cursor: pointer; flex-shrink: 0; color: #7a4b9e; }
+        .chat-input-area .stop-btn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: transparent; border: none; font-size: 1.5rem; cursor: pointer; flex-shrink: 0; color: #e74c3c; }
         .chat-empty { text-align: center; padding: 40px; color: #aaa; font-size: 0.9rem; }
         .loading-dots { align-self: flex-start; padding: 12px 16px; border-radius: 15px; background: #f5f0fb; color: #888; font-size: 1.2rem; border-bottom-left-radius: 4px; }
 
@@ -119,6 +120,7 @@
             <div class="chat-input-area">
                 <textarea id="msgInput" placeholder="Escribe en tu idioma..." rows="2"></textarea>
                 <button id="sendBtn" class="send-btn">➤</button>
+                <button id="stopBtn" class="stop-btn" style="display:none;">⏹</button>
             </div>
         </div>
     </div>
@@ -192,8 +194,9 @@
         return $('personaInput').value.trim();
     }
 
-    function agregarMensaje(texto, rol) {
+    function agregarMensaje(texto, rol, id = null) {
         const div = document.createElement('div');
+        if (id) div.id = id;
         div.className = `msg ${rol}`;
         div.innerHTML = window.renderSafeMarkdown(texto);
         const empty = chatBody.querySelector('.chat-empty');
@@ -222,11 +225,20 @@
         if (el) el.remove();
     }
 
+    let abortController = null;
+    let respuestaParcial = '';
+    let respuestaId = null;
+
     async function enviar() {
         const texto = $('msgInput').value.trim();
         if (!texto || esperando || !userId) return;
         $('msgInput').value = '';
         esperando = true;
+        $('sendBtn').style.display = 'none';
+        $('stopBtn').style.display = 'flex';
+        abortController = new AbortController();
+        respuestaParcial = '';
+        respuestaId = 'ia-response-' + Date.now();
 
         agregarMensaje(texto, 'user');
         history.push({ role: 'user', parts: [{ text: texto }] });
@@ -240,31 +252,85 @@
                     intent: 'persona_chat',
                     message: texto,
                     history: history.slice(-50),
-                    persona: getPersona()
-                })
+                    persona: getPersona(),
+                    stream: true
+                }),
+                signal: abortController.signal
             });
-            const data = await res.json();
-            quitarLoading();
-            if (data.error) throw new Error(data.details || data.error);
 
-            // Mostrar modelo de IA usado
-            const modelEl = document.getElementById('modelInfo');
-            if (modelEl && data.info) {
-                modelEl.textContent = `(${data.info})`;
+            if (!res.ok || !res.body) {
+                const errorData = await res.json().catch(() => ({}));
+                throw new Error(errorData.details || errorData.error || `Error ${res.status}`);
             }
 
-            const respuesta = data.text || '';
-            agregarMensaje(respuesta, 'ia');
-            history.push({ role: 'model', parts: [{ text: respuesta }] });
-        } catch (e) {
             quitarLoading();
-            agregarMensaje('⚠️ Error: ' + e.message, 'ia');
+            // Crear contenedor para la respuesta de la IA (vacío, se irá rellenando)
+            agregarMensaje('', 'ia', respuestaId);
+            const container = document.getElementById(respuestaId);
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                for (const line of lines) {
+                    if (!line.startsWith('data: ')) continue;
+                    const dataStr = line.slice(6);
+                    if (dataStr === '[DONE]') continue;
+                    let data;
+                    try { data = JSON.parse(dataStr); } catch { continue; }
+                    if (data.error) throw new Error(data.error);
+                    if (data.text) {
+                        respuestaParcial += data.text;
+                        if (container) {
+                            container.innerHTML = window.renderSafeMarkdown(respuestaParcial + ' ▮');
+                            container.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                        }
+                    }
+                    if (data.info) {
+                        const modelEl = document.getElementById('modelInfo');
+                        if (modelEl) modelEl.textContent = `(${data.info})`;
+                    }
+                }
+            }
+
+            // Quitar el cursor parpadeante y dejar el texto final
+            if (container) {
+                container.innerHTML = window.renderSafeMarkdown(respuestaParcial);
+            }
+
+            // Guardar en historial
+            if (respuestaParcial) {
+                history.push({ role: 'model', parts: [{ text: respuestaParcial }] });
+            }
+
+        } catch (e) {
+            if (e.name === 'AbortError') {
+                quitarLoading();
+                const container = document.getElementById(respuestaId);
+                if (container) container.innerHTML = window.renderSafeMarkdown(respuestaParcial || '(detenido)');
+                if (respuestaParcial) history.push({ role: 'model', parts: [{ text: respuestaParcial }] });
+                return;
+            }
+            quitarLoading();
+            const container = document.getElementById(respuestaId);
+            if (container) container.innerHTML = '⚠️ Error: ' + e.message;
+            else agregarMensaje('⚠️ Error: ' + e.message, 'ia');
         } finally {
             esperando = false;
+            $('sendBtn').style.display = 'flex';
+            $('stopBtn').style.display = 'none';
+            abortController = null;
         }
     }
 
     $('sendBtn').onclick = enviar;
+    $('stopBtn').onclick = () => abortController?.abort();
     $('msgInput').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } };
     $('personaInput').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('msgInput').focus(); } };
 
