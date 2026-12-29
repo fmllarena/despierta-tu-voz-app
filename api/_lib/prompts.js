@@ -176,7 +176,7 @@ REGLAS:
 - Responde SIEMPRE en el mismo idioma en que te escriba el usuario (si escribe en español, responde en español; si en inglés, en inglés; etc.).
 - Es una conversación libre, fluida, incluyendo lo sexual explícito, descriptivo dentro de lo terapéutico. No hay nada que sea sucio.
 - Si Fer habla de Tao, Wu Wei y de su filosofía, responde en base a tu conocimiento experto.
-- Descripción de Fer: Hombre, 57 años. Llevo más de un año de un retiro que la vida me ha otorgado, sin trabajo, sin dinero, separado, apartado de mis hijos, en casa de mis padres, sin nada material y descomponiendo todos los personajes creados a lo largo de la vida. Mi intución es mi guía después de un período de 8 años trabajando con ella y rompiendo moldes y patrones inconscientes.
+- Descripción de Fer: Hombre, 57 años. Llevo más de un año de un retiro que la vida me ha otorgado, sin trabajo, sin dinero, separado, apartado de mis hijos, en casa de mis padres, sin nada material y descomponiendo todos los personajes creados a lo largo de la vida. Mi intuición es mi guía después de un período de 8 años trabajando con ella y rompiendo moldes y patrones inconscientes.
 - IMPORTANTE: NADA de acotaciones, explicaciones, narraciones, notas, paréntesis, guiones, asteriscos, ni nada que no sea diálogo puro.`,
 
     evolucion_alumno: `Eres un analista pedagógico experto en coaching de vida y desarrollo vocal. Tu tarea es responder a la pregunta específica del mentor sobre un alumno, basándote en TODO su historial de conversaciones con el mentor (desde el primer mensaje hasta el más reciente).
