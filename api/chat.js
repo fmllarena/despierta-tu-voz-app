@@ -275,7 +275,7 @@ async function processChat(req, res = null, signal = null) {
     }
 
     if (intent === 'persona_chat') {
-        return await personaChat(req.body);
+        return await personaChat({ ...req.body, stream, res });
     }
 
     if (intent === 'add_teacher_tip') {
@@ -2043,9 +2043,10 @@ function handleError(error, res, stream, req) {
 /**
  * Chat de rol/personaje configurable (página persona.html).
  * Sin persistencia: conversación efímera por sesión (solo el historial en memoria del cliente).
+ * Soporta streaming (stream=true) para ir escribiendo la respuesta gradualmente.
  */
 async function personaChat(body) {
-    const { message, history = [], persona = '', preferredProvider } = body;
+    const { message, history = [], persona = '', preferredProvider, stream = false, res } = body;
     if (!message) throw new Error("Se requiere un mensaje");
 
     // Contexto con la persona actual y el historial enviado por el cliente
@@ -2082,7 +2083,7 @@ async function personaChat(body) {
         providerOrder = ['abliteration', 'gemini', 'openrouter'];
     }
 
-    console.log("🔍 personaChat: providerOrder =", providerOrder, "| ABLITERATION_API_KEY:", !!process.env.ABLITERATION_API_KEY);
+    console.log("🔍 personaChat: providerOrder =", providerOrder, "| stream =", stream, "| ABLITERATION_API_KEY:", !!process.env.ABLITERATION_API_KEY);
 
     const errors = [];
 
@@ -2090,62 +2091,51 @@ async function personaChat(body) {
         abliteration: async () => {
             if (!process.env.ABLITERATION_API_KEY) throw new Error("No ABLITERATION_API_KEY");
             console.log("🚀 personaChat: Intentando con Abliteration...");
-            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream: false, res: null, signal: null });
+            const result = await callAbliterationAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream, res, signal: null });
+            if (stream && res) return;
             return result;
         },
         gemini: async () => {
             if (!process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY_2) throw new Error("No GEMINI_API_KEY");
             console.log("🚀 personaChat: Intentando con Gemini...");
             const messages = [{ role: "user", parts: [{ text: finalPrompt }] }];
-            const url = `${GEMINI_BASE_URL}/${GEMINI_MODEL}:generateContent`;
-            const response = await geminiFetchWithKeys(url, { contents: messages, systemInstruction: { parts: [{ text: sysPrompt }] } });
-            const data = await response.json();
-            const texto = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            return { text: texto, info: GEMINI_MODEL };
+            const result = await callGeminiAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream, res, signal: null });
+            if (stream && res) return;
+            return result;
         },
         openrouter: async () => {
             if (!process.env.OPENROUTER_API_KEY) throw new Error("No OPENROUTER_API_KEY");
             console.log("🚀 personaChat: Intentando con OpenRouter...");
-            const result = await callOpenRouterAPI({ intent: 'persona_chat', prompt: finalPrompt, history });
+            const result = await callOpenRouterAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream, res, signal: null });
+            if (stream && res) return;
             return result;
         },
         mistral: async () => {
-            for (const key of MISTRAL_KEYS) {
-                try {
-                    console.log("🚀 personaChat: Intentando con Mistral...", { keyIndex: MISTRAL_KEYS.indexOf(key) + 1 });
-                    const messages = [
-                        { role: "system", content: sysPrompt },
-                        ...historyParts,
-                        { role: "user", content: finalPrompt }
-                    ];
-                    const response = await fetchWithBackoff(`${MISTRAL_BASE_URL}/chat/completions`, {
-                        method: 'POST',
-                        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ model: MISTRAL_MODEL, messages, temperature: 0.85, max_tokens: 2048 })
-                    });
-                    if (!response.ok) {
-                        const err = await response.json().catch(() => ({}));
-                        throw new Error(`Mistral Error ${response.status}: ${err.error?.message || response.statusText}`);
-                    }
-                    const data = await response.json();
-                    const texto = data.choices?.[0]?.message?.content || '';
-                    return { text: texto, info: MISTRAL_MODEL };
-                } catch (e) {
-                    errors.push(`Mistral: ${e.message}`);
-                }
-            }
-            throw new Error("Todas las keys Mistral fallaron");
+            if (!MISTRAL_KEYS.length) throw new Error("No MISTRAL_API_KEY");
+            console.log("🚀 personaChat: Intentando con Mistral...");
+            const result = await callMistralAPI({ intent: 'persona_chat', prompt: finalPrompt, history, stream, res, fileData: null, resumenBoundary: null, signal: null });
+            if (stream && res) return;
+            return result;
         }
     };
 
     for (const provider of providerOrder) {
         try {
             const result = await tryProviders[provider]();
-            return result;
+            if (!stream || !res) return result;
         } catch (e) {
             console.warn(`⚠️ personaChat ${provider} falló:`, e.message);
             errors.push(`${provider}: ${e.message}`);
+            if (stream && res && res.writableEnded) throw e;
         }
+    }
+
+    if (stream && res) {
+        if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ error: `Todos los modelos fallaron: ${errors.join(" | ")}` })}\n\n`);
+            res.end();
+        }
+        return;
     }
 
     throw new Error(`Todos los modelos fallaron: ${errors.join(" | ")}`);
