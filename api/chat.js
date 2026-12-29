@@ -1198,6 +1198,7 @@ async function callAbliterationAPI({ intent, prompt, history, stream, res, signa
         method: 'POST',
         headers: {
             'Authorization': `Bearer ${apiKey}`,
+            'apikey': apiKey,
             'Content-Type': 'application/json'
         },
         body: JSON.stringify({
